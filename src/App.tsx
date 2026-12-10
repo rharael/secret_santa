@@ -95,8 +95,10 @@ export default function App() {
               <span className="brand-sub">sorteio secreto, sem papelzinho</span>
             </span>
           </a>
-          <a className="topbar-link" href="#/">Meus eventos</a>
-          <a className="topbar-link" href="#/admin">Administrador</a>
+          <nav className="topbar-nav" aria-label="Navegação principal">
+            <a className="topbar-link" href="#/">Meus eventos</a>
+            <a className="topbar-link" href="#/admin">Administrador</a>
+          </nav>
         </div>
       </header>
 
