@@ -603,6 +603,7 @@ function EventDashboard({ eventId, showToast }: { eventId: string; showToast: (m
                       {drawn && (
                         <div className="link-box">
                           <code>{link}</code>
+                          <span className="link-box-label">🔗 Link secreto</span>
                           <button
                             className="btn btn-ghost btn-sm" type="button"
                             onClick={async () => { if (await copyText(link)) showToast(`Link de ${p.name} copiado!`) }}

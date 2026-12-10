@@ -158,6 +158,13 @@ input, textarea, select { font: inherit; }
 }
 .link-box code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; }
 .link-box .btn { flex: none; }
+/* No celular o link é comprido demais para ler — mostra só um rótulo curto
+   e o botão de copiar. O link completo continua visível no computador. */
+.link-box-label { display: none; flex: 1; min-width: 0; font-size: 0.88rem; font-weight: 600; color: var(--muted); }
+@media (max-width: 560px) {
+  .link-box code { display: none; }
+  .link-box-label { display: block; }
+}
 
 /* ---------------- alertas ---------------- */
 .alert { border-radius: 12px; padding: 13px 15px; margin-top: 16px; line-height: 1.55; font-size: 0.94rem; }
