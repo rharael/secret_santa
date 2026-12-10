@@ -70,7 +70,7 @@ create or replace function public._check_admin(p_event_id uuid, p_admin_token te
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_hash text;
@@ -79,7 +79,7 @@ begin
   if v_hash is null then
     raise exception 'Evento nao encontrado';
   end if;
-  if v_hash <> encode(digest(p_admin_token, 'sha256'), 'hex') then
+  if v_hash <> encode(extensions.digest(p_admin_token, 'sha256'), 'hex') then
     raise exception 'Codigo de administrador invalido';
   end if;
 end;
@@ -99,7 +99,7 @@ create or replace function public.create_event(
 returns table (event_id uuid, admin_token text)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_event_id uuid;
@@ -116,7 +116,7 @@ begin
     nullif(btrim(coalesce(p_description, '')), ''),
     p_event_date,
     coalesce(p_gift_value, 25),
-    encode(digest(p_admin_code, 'sha256'), 'hex')
+    encode(extensions.digest(p_admin_code, 'sha256'), 'hex')
   )
   returning id into v_event_id;
   return query select v_event_id, p_admin_code;
@@ -133,7 +133,7 @@ create or replace function public.add_participant(
 returns table (participant_id uuid, participant_name text, participant_whatsapp text, participant_token uuid)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_id uuid;
@@ -162,7 +162,7 @@ create or replace function public.remove_participant(
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 begin
   perform public._check_admin(p_event_id, p_admin_token);
@@ -187,7 +187,7 @@ create or replace function public.save_assignments(
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_pcount int;
@@ -269,7 +269,7 @@ returns table (
 )
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_participant public.participants%rowtype;
