@@ -41,7 +41,45 @@ export type RevealRow = {
   is_drawn: boolean
 }
 
+export type AdminEventRow = {
+  event_id: string
+  event_name: string
+  event_date: string | null
+  gift_value: number | null
+  drawn_at: string | null
+  created_at: string
+  participant_count: number
+}
+
 export type MyEvent = { id: string; name: string; adminToken: string }
+
+const MASTER_CODE_KEY = 'amigo-oculto:master-code'
+
+// O código mestre fica só na sessão do navegador (some ao fechar a aba).
+// Ele nunca é salvo no banco: o banco guarda só o hash SHA-256 dele.
+export function loadMasterCode(): string | null {
+  try {
+    return sessionStorage.getItem(MASTER_CODE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function saveMasterCode(code: string) {
+  try {
+    sessionStorage.setItem(MASTER_CODE_KEY, code)
+  } catch {
+    /* armazenamento indisponível: o código vive só na memória da página */
+  }
+}
+
+export function clearMasterCode() {
+  try {
+    sessionStorage.removeItem(MASTER_CODE_KEY)
+  } catch {
+    /* nada a limpar */
+  }
+}
 
 const MY_EVENTS_KEY = 'amigo-oculto:my-events'
 

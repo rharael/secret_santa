@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   adminTokenFor,
+  clearMasterCode,
+  loadMasterCode,
   loadMyEvents,
   removeMyEvent,
+  saveMasterCode,
   saveMyEvent,
   supabase,
+  type AdminEventRow,
   type EventRow,
   type MyEvent,
   type ParticipantRow,
@@ -27,12 +31,14 @@ type Route =
   | { name: 'home' }
   | { name: 'event'; id: string }
   | { name: 'reveal'; token: string }
+  | { name: 'admin' }
 
 function parseRoute(): Route {
   const hash = window.location.hash.replace(/^#\/?/, '')
   const [seg, param] = hash.split('/')
   if (seg === 'evento' && param) return { name: 'event', id: param }
   if (seg === 'revelar' && param) return { name: 'reveal', token: param }
+  if (seg === 'admin') return { name: 'admin' }
   return { name: 'home' }
 }
 
@@ -90,6 +96,7 @@ export default function App() {
             </span>
           </a>
           <a className="topbar-link" href="#/">Meus eventos</a>
+          <a className="topbar-link" href="#/admin">Administrador</a>
         </div>
       </header>
 
@@ -97,6 +104,7 @@ export default function App() {
         {route.name === 'home' && <Home showToast={showToast} />}
         {route.name === 'event' && <EventDashboard eventId={route.id} showToast={showToast} />}
         {route.name === 'reveal' && <RevealPage token={route.token} />}
+        {route.name === 'admin' && <AdminPage showToast={showToast} />}
         <p className="footer">
           🎅 O sorteio é secreto de verdade: nem o organizador consegue ver quem tirou quem.
           <br />
@@ -323,6 +331,9 @@ function Home({ showToast }: { showToast: (m: string) => void }) {
             </div>
             <button className="btn btn-ghost btn-block" type="submit">Abrir evento</button>
           </form>
+          <p className="hint" style={{ marginTop: 16 }}>
+            É o administrador do site? <a href="#/admin">Abrir a área do administrador →</a>
+          </p>
         </section>
       </div>
 
@@ -660,6 +671,164 @@ function EventDashboard({ eventId, showToast }: { eventId: string; showToast: (m
                 Sim, remover
               </button>
               <button className="btn btn-ghost" type="button" onClick={() => setConfirmRemove(null)}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+/* ------------------------------------------------------------ administrador */
+/* Área do administrador: com o código mestre, lista TODOS os eventos do
+   banco (inclusive os criados em outro navegador ou cujo código de
+   organizador foi perdido) e permite apagar qualquer um deles. Apagar um
+   evento apaga também seus participantes e o sorteio. O resultado do
+   sorteio (quem tirou quem) nunca é exibido — nem aqui. */
+function AdminPage({ showToast }: { showToast: (m: string) => void }) {
+  const [masterCode, setMasterCode] = useState<string | null>(() => loadMasterCode())
+  const [codeInput, setCodeInput] = useState('')
+  const [events, setEvents] = useState<AdminEventRow[]>([])
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<AdminEventRow | null>(null)
+
+  const refresh = useCallback(async (code: string) => {
+    setLoading(true)
+    const { data, error } = await supabase.rpc('admin_list_events', { p_admin_code: code })
+    setLoading(false)
+    if (error) {
+      showToast(supabaseErrorMessage(error))
+      return false
+    }
+    setEvents((data ?? []) as AdminEventRow[])
+    return true
+  }, [showToast])
+
+  useEffect(() => {
+    if (masterCode) void refresh(masterCode)
+  }, [masterCode, refresh])
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault()
+    const code = codeInput.trim()
+    if (!code) return
+    if (await refresh(code)) {
+      saveMasterCode(code)
+      setMasterCode(code)
+      setCodeInput('')
+    }
+  }
+
+  async function handleDelete() {
+    if (!masterCode || !confirmDelete) return
+    setBusy(true)
+    const { error } = await supabase.rpc('admin_delete_event', {
+      p_event_id: confirmDelete.event_id,
+      p_admin_code: masterCode,
+    })
+    setBusy(false)
+    if (error) {
+      showToast(supabaseErrorMessage(error))
+      setConfirmDelete(null)
+      return
+    }
+    showToast(`Evento "${confirmDelete.event_name}" apagado.`)
+    setConfirmDelete(null)
+    await refresh(masterCode)
+  }
+
+  function handleLogout() {
+    clearMasterCode()
+    setMasterCode(null)
+    setEvents([])
+  }
+
+  if (!masterCode) {
+    return (
+      <section className="card">
+        <h2>🔐 Área do administrador</h2>
+        <p className="hint">
+          Com o código mestre você vê todos os eventos do site e pode apagar
+          qualquer um deles — sem precisar entrar no banco de dados.
+        </p>
+        <form onSubmit={handleLogin}>
+          <div className="field">
+            <label htmlFor="master-code">Código mestre de administrador</label>
+            <input
+              id="master-code" value={codeInput} onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off"
+            />
+          </div>
+          <button className="btn btn-primary btn-block" type="submit">Entrar</button>
+        </form>
+        <div className="actions"><a className="btn btn-ghost" href="#/">← Voltar</a></div>
+      </section>
+    )
+  }
+
+  return (
+    <>
+      <section className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div>
+            <h2>🛠️ Todos os eventos ({events.length})</h2>
+            <p className="hint">
+              Você está na área do administrador. Dá para apagar qualquer evento
+              da lista — apagar remove também os participantes e o sorteio dele.
+            </p>
+          </div>
+          <button className="btn btn-ghost btn-sm" type="button" onClick={handleLogout}>Sair da área do administrador</button>
+        </div>
+        {loading && <div className="spinner" aria-label="Carregando eventos" />}
+        {!loading && events.length === 0 && (
+          <div className="empty">
+            <div className="big" aria-hidden>🎅</div>
+            <p>Nenhum evento no banco.<br />Crie o primeiro na página inicial!</p>
+          </div>
+        )}
+        <ul className="list">
+          {events.map((ev) => (
+            <li className="list-item" key={ev.event_id}>
+              <div>
+                <div className="title">{ev.event_name}</div>
+                <div className="meta">
+                  {ev.participant_count} {(ev.participant_count === 1 ? 'pessoa' : 'pessoas')}
+                  {' · '}{formatDate(ev.event_date)}
+                  {' · '}sugestão {formatBRL(Number(ev.gift_value))}
+                </div>
+              </div>
+              <div className="person-links">
+                <span className={ev.drawn_at ? 'badge badge-drawn' : 'badge badge-draft'}>
+                  {ev.drawn_at ? '✓ sorteado' : 'rascunho'}
+                </span>
+                <button className="btn btn-danger btn-sm" type="button" onClick={() => setConfirmDelete(ev)}>
+                  Apagar
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="actions">
+          <button className="btn btn-ghost" type="button" onClick={() => void refresh(masterCode)}>↻ Atualizar lista</button>
+          <a className="btn btn-ghost" href="#/">← Voltar para o início</a>
+        </div>
+      </section>
+
+      {confirmDelete && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirmar exclusão do evento">
+          <div className="modal">
+            <h3>Apagar o evento “{confirmDelete.event_name}”?</h3>
+            <p>
+              Isso apaga o evento, os {confirmDelete.participant_count}{' '}
+              {(confirmDelete.participant_count === 1 ? 'participante' : 'participantes')} e o sorteio dele.
+              <strong> Não dá para desfazer.</strong> Os links de revelação desse evento param de funcionar.
+            </p>
+            <div className="actions">
+              <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void handleDelete()}>
+                {busy ? 'Apagando...' : 'Sim, apagar evento'}
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={() => setConfirmDelete(null)}>Cancelar</button>
             </div>
           </div>
         </div>
