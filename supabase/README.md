@@ -30,6 +30,21 @@ Pronto. O site passa a funcionar — não é preciso mais nada no painel.
 - Se trocar de projeto, basta atualizar `VITE_SUPABASE_URL` e
   `VITE_SUPABASE_ANON_KEY` (ver `.env.example`) e rodar a migração no novo projeto.
 
+## Migrações depois da inicial
+
+- `migrations/002_admin.sql` — área do administrador (`#/admin`): código mestre
+  (só o hash SHA-256 fica no banco), RPCs `admin_list_events` e
+  `admin_delete_event`. Apagar um evento apaga participantes e sorteio.
+- `migrations/003_sem_duplicados.sql` — **ainda não aplicada**: bloqueia
+  cadastrar a mesma pessoa duas vezes no mesmo evento. Rode só quando quiser
+  ativar essa proteção.
+- `migrations/004_admin_participants.sql` — o administrador passa a ver as
+  pessoas de cada evento e os links secretos delas, para reenviar. A função
+  `admin_list_participants` **não** devolve quem cada pessoa tirou.
+
+Cada uma é aplicada do mesmo jeito: SQL Editor → New query → colar → Run.
+Elas só adicionam funções e não apagam nenhum dado.
+
 ## Re-sortear
 
 Chamar `save_assignments` de novo apaga as atribuições antigas e grava as

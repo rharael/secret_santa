@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import {
   adminTokenFor,
   clearMasterCode,
@@ -9,6 +9,7 @@ import {
   saveMyEvent,
   supabase,
   type AdminEventRow,
+  type AdminParticipantRow,
   type EventRow,
   type MyEvent,
   type ParticipantRow,
@@ -398,6 +399,19 @@ function EventDashboard({ eventId, showToast }: { eventId: string; showToast: (m
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
     if (!adminToken || !pName.trim()) return
+    // Proteção contra duplicado: se a rede cair depois de salvar e o
+    // organizador cadastrar de novo, a mesma pessoa entraria duas vezes
+    // no sorteio. Mesmo nome + mesmo WhatsApp (ou os dois sem) = já está.
+    const newWhatsApp = normalizeWhatsApp(pPhone) || null
+    const duplicate = participants.some(
+      (p) =>
+        p.name.trim().toLowerCase() === pName.trim().toLowerCase() &&
+        (normalizeWhatsApp(p.whatsapp ?? '') || null) === newWhatsApp,
+    )
+    if (duplicate) {
+      showToast('Essa pessoa já está cadastrada neste evento. Se for outra pessoa com o mesmo nome, diferencie no nome (ex.: Maria (tia)).')
+      return
+    }
     setBusy(true)
     const { error } = await supabase.rpc('add_participant', {
       p_event_id: eventId,
@@ -695,6 +709,40 @@ function AdminPage({ showToast }: { showToast: (m: string) => void }) {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<AdminEventRow | null>(null)
+  const [expandedEventId, setExpandedEventId] = useState<string | null>(null)
+  const [adminParticipants, setAdminParticipants] = useState<Record<string, AdminParticipantRow[]>>({})
+  const [loadingParticipants, setLoadingParticipants] = useState(false)
+
+  async function loadParticipants(ev: AdminEventRow, code: string) {
+    setLoadingParticipants(true)
+    const { data, error } = await supabase.rpc('admin_list_participants', {
+      p_event_id: ev.event_id,
+      p_admin_code: code,
+    })
+    setLoadingParticipants(false)
+    if (error) {
+      showToast(supabaseErrorMessage(error))
+      return
+    }
+    setAdminParticipants((prev) => ({ ...prev, [ev.event_id]: (data ?? []) as AdminParticipantRow[] }))
+  }
+
+  async function togglePeople(ev: AdminEventRow) {
+    if (!masterCode) return
+    if (expandedEventId === ev.event_id) {
+      setExpandedEventId(null)
+      return
+    }
+    setExpandedEventId(ev.event_id)
+    if (!adminParticipants[ev.event_id]) await loadParticipants(ev, masterCode)
+  }
+
+  async function copyAllAdminLinks(ev: AdminEventRow) {
+    const people = adminParticipants[ev.event_id] ?? []
+    const lines = people.map((p) => `${p.participant_name} — ${revealUrl(p.participant_token)}`)
+    if (await copyText(lines.join('\n'))) showToast('Todos os links copiados!')
+    else showToast('Não foi possível copiar. Copie os links um a um.')
+  }
 
   const refresh = useCallback(async (code: string) => {
     setLoading(true)
@@ -777,8 +825,10 @@ function AdminPage({ showToast }: { showToast: (m: string) => void }) {
           <div>
             <h2>🛠️ Todos os eventos ({events.length})</h2>
             <p className="hint">
-              Você está na área do administrador. Dá para apagar qualquer evento
-              da lista — apagar remove também os participantes e o sorteio dele.
+              Você está na área do administrador. Toque em “Ver pessoas” num evento
+              para ver quem participa e copiar ou reenviar o link secreto de cada
+              um — sem ver quem tirou quem. Dá para apagar qualquer evento da lista:
+              apagar remove também os participantes e o sorteio dele.
             </p>
           </div>
           <button className="btn btn-ghost btn-sm" type="button" onClick={handleLogout}>Sair da área do administrador</button>
@@ -791,26 +841,109 @@ function AdminPage({ showToast }: { showToast: (m: string) => void }) {
           </div>
         )}
         <ul className="list">
-          {events.map((ev) => (
-            <li className="list-item" key={ev.event_id}>
-              <div>
-                <div className="title">{ev.event_name}</div>
-                <div className="meta">
-                  {ev.participant_count} {(ev.participant_count === 1 ? 'pessoa' : 'pessoas')}
-                  {' · '}{formatDate(ev.event_date)}
-                  {' · '}sugestão {formatBRL(Number(ev.gift_value))}
-                </div>
-              </div>
-              <div className="person-links">
-                <span className={ev.drawn_at ? 'badge badge-drawn' : 'badge badge-draft'}>
-                  {ev.drawn_at ? '✓ sorteado' : 'rascunho'}
-                </span>
-                <button className="btn btn-danger btn-sm" type="button" onClick={() => setConfirmDelete(ev)}>
-                  Apagar
-                </button>
-              </div>
-            </li>
-          ))}
+          {events.map((ev) => {
+            const expanded = expandedEventId === ev.event_id
+            const people = adminParticipants[ev.event_id] ?? []
+            return (
+              <Fragment key={ev.event_id}>
+                <li className="list-item">
+                  <div>
+                    <div className="title">{ev.event_name}</div>
+                    <div className="meta">
+                      {ev.participant_count} {(ev.participant_count === 1 ? 'pessoa' : 'pessoas')}
+                      {' · '}{formatDate(ev.event_date)}
+                      {' · '}sugestão {formatBRL(Number(ev.gift_value))}
+                    </div>
+                  </div>
+                  <div className="person-links">
+                    <span className={ev.drawn_at ? 'badge badge-drawn' : 'badge badge-draft'}>
+                      {ev.drawn_at ? '✓ sorteado' : 'rascunho'}
+                    </span>
+                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => void togglePeople(ev)}>
+                      {expanded ? 'Ocultar pessoas' : '👥 Ver pessoas'}
+                    </button>
+                    <button className="btn btn-danger btn-sm" type="button" onClick={() => setConfirmDelete(ev)}>
+                      Apagar
+                    </button>
+                  </div>
+                </li>
+                {expanded && (
+                  <li className="list-item" style={{ flexWrap: 'wrap', background: 'var(--surface-muted, #faf7ef)' }}>
+                    <div style={{ width: '100%' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <strong>👥 Participantes ({people.length})</strong>
+                        {ev.drawn_at && people.length > 0 && (
+                          <button className="btn btn-ghost btn-sm" type="button" onClick={() => void copyAllAdminLinks(ev)}>
+                            📋 Copiar todos os links
+                          </button>
+                        )}
+                      </div>
+                      <p className="hint" style={{ marginTop: 6 }}>
+                        🔒 Os links são os mesmos de antes. Abrir um link só mostra o resultado
+                        daquela pessoa — nem aqui aparece quem ela tirou.
+                        {!ev.drawn_at && ' O sorteio ainda não aconteceu, então ainda não há link para enviar.'}
+                      </p>
+                      {loadingParticipants && <div className="spinner" aria-label="Carregando pessoas" />}
+                      {!loadingParticipants && people.length === 0 && (
+                        <p className="hint">Ninguém cadastrado neste evento ainda.</p>
+                      )}
+                      <ul className="list">
+                        {people.map((p) => {
+                          const link = revealUrl(p.participant_token)
+                          return (
+                            <li className="list-item" key={p.participant_id} style={{ flexWrap: 'wrap' }}>
+                              <div className="person">
+                                <span className="avatar" aria-hidden>{p.participant_name.trim().charAt(0).toUpperCase()}</span>
+                                <div>
+                                  <div className="name">{p.participant_name}</div>
+                                  <div className="meta">
+                                    📱 {formatWhatsApp(p.participant_whatsapp)}
+                                    {ev.drawn_at && (
+                                      <>
+                                        {' · '}
+                                        {p.revealed_at
+                                          ? <span className="badge badge-seen">✓ já viu quem tirou</span>
+                                          : <span className="badge badge-wait">ainda não viu</span>}
+                                      </>
+                                    )}
+                                  </div>
+                                  {ev.drawn_at && (
+                                    <div className="link-box">
+                                      <code>{link}</code>
+                                      <span className="link-box-label">🔗 Link secreto</span>
+                                      <button
+                                        className="btn btn-ghost btn-sm" type="button"
+                                        onClick={async () => { if (await copyText(link)) showToast(`Link de ${p.participant_name} copiado!`) }}
+                                      >
+                                        📋 Copiar
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="person-links">
+                                {ev.drawn_at && p.participant_whatsapp && (
+                                  <a
+                                    className="btn btn-green btn-sm" target="_blank" rel="noreferrer"
+                                    href={waLink(normalizeWhatsApp(p.participant_whatsapp), waInviteMessage(ev.event_name, p.participant_name, link))}
+                                  >
+                                    💬 Enviar no WhatsApp
+                                  </a>
+                                )}
+                                {ev.drawn_at && !p.participant_whatsapp && (
+                                  <span className="pill">Sem WhatsApp — copie o link</span>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
+                  </li>
+                )}
+              </Fragment>
+            )
+          })}
         </ul>
         <div className="actions">
           <button className="btn btn-ghost" type="button" onClick={() => void refresh(masterCode)}>↻ Atualizar lista</button>

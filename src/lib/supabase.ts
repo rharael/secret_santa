@@ -51,6 +51,15 @@ export type AdminEventRow = {
   participant_count: number
 }
 
+export type AdminParticipantRow = {
+  participant_id: string
+  participant_name: string
+  participant_whatsapp: string | null
+  participant_token: string
+  revealed_at: string | null
+  created_at: string
+}
+
 export type MyEvent = { id: string; name: string; adminToken: string }
 
 const MASTER_CODE_KEY = 'amigo-oculto:master-code'
